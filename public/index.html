@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Anonymous Q&A</title>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      min-height: 100vh;
+      padding: 30px 15px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      font-family: Arial, sans-serif;
+      background: linear-gradient(135deg, #f77062, #fe5196);
+    }
+
+    .container {
+      width: 100%;
+      max-width: 420px;
+    }
+
+    .card {
+      background: white;
+      border-radius: 20px;
+      padding: 25px;
+      box-shadow: 0 10px 35px rgba(0,0,0,.2);
+    }
+
+    h1 {
+      text-align: center;
+      margin-bottom: 8px;
+    }
+
+    .subtitle {
+      text-align: center;
+      color: #777;
+      margin-bottom: 25px;
+    }
+
+    textarea {
+      width: 100%;
+      height: 200px;
+      resize: none;
+      border: 2px solid #eee;
+      border-radius: 15px;
+      padding: 15px;
+      font-size: 16px;
+      outline: none;
+    }
+
+    textarea:focus {
+      border-color: #fe5196;
+    }
+
+    .counter {
+      text-align: right;
+      font-size: 12px;
+      color: #888;
+      margin-top: 5px;
+    }
+
+    button {
+      width: 100%;
+      margin-top: 18px;
+      padding: 16px;
+      border: none;
+      border-radius: 30px;
+      background: #1a1a1a;
+      color: white;
+      font-size: 17px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    button:disabled {
+      opacity: .5;
+    }
+
+    .status {
+      text-align: center;
+      margin-top: 15px;
+      min-height: 20px;
+      font-size: 14px;
+    }
+
+    .success {
+      color: #16a34a;
+    }
+
+    .error {
+      color: #dc2626;
+    }
+
+    .ended {
+      text-align: center;
+      padding: 30px 10px;
+    }
+
+    .ended-icon {
+      font-size: 55px;
+      margin-bottom: 15px;
+    }
+  </style>
+</head>
+
+<body>
+
+<div class="container">
+  <div class="card" id="app">
+    <h1>💌 Anonymous Message</h1>
+
+    <p class="subtitle">
+      Send your message anonymously.
+    </p>
+
+    <textarea
+      id="message"
+      maxlength="1000"
+      placeholder="Type your anonymous message here..."
+    ></textarea>
+
+    <div class="counter">
+      <span id="counter">0</span>/1000
+    </div>
+
+    <button id="sendBtn" onclick="submitMessage()">
+      Send Anonymously
+    </button>
+
+    <div id="status" class="status"></div>
+  </div>
+</div>
+
+<script>
+
+const token =
+  window.location.pathname.substring(1);
+
+const messageBox =
+  document.getElementById("message");
+
+const counter =
+  document.getElementById("counter");
+
+const sendBtn =
+  document.getElementById("sendBtn");
+
+const statusBox =
+  document.getElementById("status");
+
+
+messageBox.addEventListener("input", () => {
+  counter.textContent = messageBox.value.length;
+});
+
+
+async function checkSession() {
+
+  if (!token) {
+    showEnded();
+    return false;
+  }
+
+  try {
+
+    const response = await fetch(
+      `/api/session/${encodeURIComponent(token)}/status`
+    );
+
+    const data = await response.json();
+
+    if (!data.exists || !data.active) {
+      showEnded();
+      return false;
+    }
+
+    return true;
+
+  } catch (error) {
+
+    console.error(error);
+
+    showError(
+      "Unable to connect to the anonymous server."
+    );
+
+    return false;
+  }
+}
+
+
+async function submitMessage() {
+
+  const message =
+    messageBox.value.trim();
+
+  if (!message) {
+
+    showError(
+      "Please type a message first."
+    );
+
+    return;
+  }
+
+  if (message.length > 1000) {
+
+    showError(
+      "Message is too long."
+    );
+
+    return;
+  }
+
+  const active =
+    await checkSession();
+
+  if (!active) return;
+
+  sendBtn.disabled = true;
+  sendBtn.textContent = "Sending...";
+
+  statusBox.textContent = "";
+  statusBox.className = "status";
+
+  try {
+
+    const response = await fetch(
+      "/api/message/submit",
+      {
+        method: "POST",
+
+        headers: {
+          "Content-Type": "application/json"
+        },
+
+        body: JSON.stringify({
+          sessionToken: token,
+          message: message
+        })
+      }
+    );
+
+    const data =
+      await response.json();
+
+    if (!response.ok || !data.success) {
+
+      throw new Error(
+        data.error ||
+        "Failed to send message."
+      );
+    }
+
+    messageBox.value = "";
+    counter.textContent = "0";
+
+    statusBox.textContent =
+      "✅ Message sent anonymously!";
+
+    statusBox.className =
+      "status success";
+
+  } catch (error) {
+
+    console.error(error);
+
+    showError(
+      error.message ||
+      "Failed to send message."
+    );
+
+  } finally {
+
+    sendBtn.disabled = false;
+    sendBtn.textContent =
+      "Send Anonymously";
+  }
+}
+
+
+function showError(message) {
+
+  statusBox.textContent =
+    "❌ " + message;
+
+  statusBox.className =
+    "status error";
+}
+
+
+function showEnded() {
+
+  document.getElementById("app").innerHTML = `
+    <div class="ended">
+      <div class="ended-icon">🔒</div>
+
+      <h2>Session Ended</h2>
+
+      <p style="margin-top:10px;color:#777;">
+        This anonymous session has ended or expired.
+      </p>
+    </div>
+  `;
+}
+
+
+checkSession();
+
+</script>
+
+</body>
+</html>
