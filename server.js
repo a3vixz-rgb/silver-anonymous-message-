@@ -232,6 +232,4 @@ app.get("/api/messages/poll/:sessionId", async (req, res) => {
   }
 });
 
-app.listen(PORT, () => {
-  console.log(`Anonymous server running on port ${PORT}`);
-});
+module.exports = app;
