@@ -6,13 +6,37 @@ const { createClient } = require("@supabase/supabase-js");
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-const supabase = createClient(
-  process.env.SUPABASE_URL,
-  process.env.SUPABASE_KEY
-);
+const HAS_DB = Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_KEY);
+
+// Never hang: every database call gives up after 8 seconds (a paused or unreachable Supabase project used to
+// leave the page loading forever).
+const supabase = HAS_DB
+  ? createClient(process.env.SUPABASE_URL, process.env.SUPABASE_KEY, {
+      auth: { persistSession: false },
+      global: { fetch: (url, opts = {}) => fetch(url, { ...opts, signal: AbortSignal.timeout(8000) }) }
+    })
+  : null;
 
 app.use(express.json());
 app.use(express.static("public"));
+
+// Open https://<your-site>/api/health in a browser to see what is wrong (it never shows your keys).
+app.get("/api/health", async (req, res) => {
+  const out = { server: "ok", supabaseUrlSet: Boolean(process.env.SUPABASE_URL), supabaseKeySet: Boolean(process.env.SUPABASE_KEY) };
+  if (!HAS_DB) return res.status(503).json({ ...out, database: "not configured: add SUPABASE_URL and SUPABASE_KEY in Vercel > Settings > Environment Variables, then redeploy" });
+  try {
+    const { error } = await supabase.from("anonymous_sessions").select("session_id").limit(1);
+    if (error) return res.status(500).json({ ...out, database: "error", message: String(error.message || error).slice(0, 200) });
+    res.json({ ...out, database: "ok" });
+  } catch (e) {
+    res.status(504).json({ ...out, database: "unreachable (timeout): the Supabase project may be paused, or SUPABASE_URL is wrong", message: String(e.message || e).slice(0, 120) });
+  }
+});
+
+app.use("/api", (req, res, next) => {
+  if (!HAS_DB) return res.status(503).json({ error: "Server is missing SUPABASE_URL or SUPABASE_KEY" });
+  next();
+});
 
 
 app.post("/api/session/create", async (req, res) => {
