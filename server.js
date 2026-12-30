@@ -6,12 +6,16 @@ const { createClient } = require("@supabase/supabase-js");
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-const HAS_DB = Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_KEY);
+// Works with your own variables (SUPABASE_URL + SUPABASE_KEY) and with the ones Vercel's Supabase integration adds
+// (SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY, or the anon key). The service role key is the right one for a server.
+const DB_URL = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || "";
+const DB_KEY = process.env.SUPABASE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
+const HAS_DB = Boolean(DB_URL && DB_KEY);
 
 // Never hang: every database call gives up after 8 seconds (a paused or unreachable Supabase project used to
 // leave the page loading forever).
 const supabase = HAS_DB
-  ? createClient(process.env.SUPABASE_URL, process.env.SUPABASE_KEY, {
+  ? createClient(DB_URL, DB_KEY, {
       auth: { persistSession: false },
       global: { fetch: (url, opts = {}) => fetch(url, { ...opts, signal: AbortSignal.timeout(8000) }) }
     })
@@ -22,11 +26,11 @@ app.use(express.static("public"));
 
 // Open https://<your-site>/api/health in a browser to see what is wrong (it never shows your keys).
 app.get("/api/health", async (req, res) => {
-  const out = { server: "ok", supabaseUrlSet: Boolean(process.env.SUPABASE_URL), supabaseKeySet: Boolean(process.env.SUPABASE_KEY) };
-  if (!HAS_DB) return res.status(503).json({ ...out, database: "not configured: add SUPABASE_URL and SUPABASE_KEY in Vercel > Settings > Environment Variables, then redeploy" });
+  const out = { server: "ok", supabaseUrlSet: Boolean(DB_URL), supabaseKeySet: Boolean(DB_KEY) };
+  if (!HAS_DB) return res.status(503).json({ ...out, database: "not configured: add SUPABASE_URL and SUPABASE_KEY (or SUPABASE_SERVICE_ROLE_KEY) in Vercel > Settings > Environment Variables, then redeploy" });
   try {
     const { error } = await supabase.from("anonymous_sessions").select("session_id").limit(1);
-    if (error) return res.status(500).json({ ...out, database: "error", message: String(error.message || error).slice(0, 200) });
+    if (error) return res.status(500).json({ ...out, database: "error", message: String(error.message || error).slice(0, 200), hint: /relation|does not exist|schema cache/i.test(String(error.message)) ? "the tables are missing in this Supabase project: run the SQL from the chat in Supabase > SQL Editor" : undefined });
     res.json({ ...out, database: "ok" });
   } catch (e) {
     res.status(504).json({ ...out, database: "unreachable (timeout): the Supabase project may be paused, or SUPABASE_URL is wrong", message: String(e.message || e).slice(0, 120) });
